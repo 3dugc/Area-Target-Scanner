@@ -6,6 +6,8 @@ struct AreaTargetMapTestView: View {
     let job: AreaTargetProcessingJob
     @StateObject private var localizer: AreaTargetLocalizationSession
     @State private var showMesh = true
+    @State private var selectedProfile = AreaTargetProfile.stored(
+        UserDefaults.standard.string(forKey: AreaTargetProfile.preference))
     @State private var enhancedRecognition = false
     @State private var meshOpacity = 0.6
     @State private var savedReport: LocalizationEvaluationReport?
@@ -28,16 +30,17 @@ struct AreaTargetMapTestView: View {
     }
 
     private var active: Bool { localizer.isLoading || localizer.isRunning }
+    private var profile: AreaTargetProfile { selectedProfile }
     private var recognitionMode: AreaTargetRecognitionMode { enhancedRecognition ? .enhanced : .standard }
     private var report: LocalizationEvaluationReport? {
         AreaTargetReportPresentation.report(current: localizer.report, saved: savedReport, isActive: active)
     }
-    private var identity: LocalizationAssetIdentity {
+    private func identity(version: String) -> LocalizationAssetIdentity {
         LocalizationAssetIdentity(provider: .areaTarget, assetID: job.savedAsset?.jobID ?? job.id,
             sourceFingerprint: ScanSourceFingerprint.valid(job.sourceFingerprint) ? job.sourceFingerprint : nil,
-            engineVersion: AreaTargetLocalizationSession.engineVersion, assetDigest: job.remote?.result?.sha256,
+            engineVersion: version, assetDigest: job.remote?.result?.sha256,
             buildConfiguration: LocalizationCoreMetadata.liveBuildConfiguration(base: buildConfiguration),
-            areaTargetRecognitionMode: recognitionMode)
+            areaTargetRecognitionMode: recognitionMode, areaTargetProfile: profile)
     }
     private var buildConfiguration: String { job.localizationBuildConfiguration }
 
@@ -53,24 +56,38 @@ struct AreaTargetMapTestView: View {
                             .foregroundStyle(job.savedAsset == nil ? Color.secondary : Color.green)
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        Toggle("增强识别", isOn: $enhancedRecognition)
+                        Picker("定位频率", selection: $selectedProfile) {
+                            ForEach(AreaTargetProfile.allCases, id: \.self) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("area-target-profile")
+                        Toggle("兼容引擎增强识别", isOn: $enhancedRecognition)
                             .accessibilityIdentifier("area-target-enhanced-recognition")
-                        Text("普通定位失败时追加识别尝试，可能增加等待和耗电。")
+                        Text("改用旧引擎，会增加等待和耗电。")
                             .font(.footnote).foregroundStyle(.secondary)
-                    }.disabled(active || saving || leaving)
+                        Text(profile.detail).font(.footnote).foregroundStyle(.secondary)
+                    }.disabled(active || saving || leaving || (saveError != nil && localizer.report != nil))
+                    if let engine = localizer.engineDescription {
+                        Text(engine).font(.footnote.weight(.medium))
+                            .accessibilityIdentifier("area-target-live-engine")
+                    }
                     if localizer.isRunning { camera }
                     else if localizer.isLoading {
                         VStack(spacing: 12) {
                             ProgressView()
-                            Text("正在准备离线测试").font(.headline)
+                            Text(localizer.status).font(.headline)
                             Text("载入特征库并核对原扫描后打开相机。").foregroundStyle(.secondary)
                         }.padding(28).frame(maxWidth: .infinity)
                             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
                     } else { instructions }
                     ImmersalMeshOverlayControls(showMesh: $showMesh, opacity: $meshOpacity,
                         isReady: localizer.scanMesh != nil, status: localizer.meshStatus)
-                    Text(localizer.status).font(.subheadline).foregroundStyle(.secondary)
-                        .accessibilityIdentifier("area-target-localization-status")
+                    if !localizer.isLoading {
+                        Text(localizer.status).font(.subheadline).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("area-target-localization-status")
+                    }
                     if let report {
                         LocalizationEvaluationView(report: report, isLive: localizer.isRunning)
                         if !active, let reportURL {
@@ -96,9 +113,10 @@ struct AreaTargetMapTestView: View {
             .safeAreaInset(edge: .bottom) { controls }
         }
         .task { await restoreReport() }
-        .onChange(of: enhancedRecognition) { _ in
-            savedReport = nil; reportURL = nil
-            Task { await restoreReport() }
+        .onChange(of: enhancedRecognition) { _ in selectionChanged() }
+        .onChange(of: selectedProfile) { choice in
+            UserDefaults.standard.set(choice.rawValue, forKey: AreaTargetProfile.preference)
+            selectionChanged()
         }
         .onChange(of: scenePhase) { phase in
             if phase == .background, active { finish(message: "已暂停：返回前台后可重新开始一段测试。") }
@@ -136,7 +154,7 @@ struct AreaTargetMapTestView: View {
         ZStack(alignment: .bottomLeading) {
             ImmersalCameraPreview(session: localizer.session, worldFromMap: localizer.worldFromScan,
                 markerInMap: localizer.markerInScan, scanMesh: localizer.scanMesh, mapFromScan: matrix_identity_float4x4,
-                showMesh: showMesh, meshOpacity: meshOpacity).frame(height: 320)
+                showMesh: showMesh, meshOpacity: meshOpacity, preferredFramesPerSecond: 30).frame(height: 320)
             Label(localizer.worldFromScan == nil ? "等待识别" : "空间已识别", systemImage: "viewfinder")
                 .font(.subheadline.bold()).foregroundStyle(.white).padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,7 +173,7 @@ struct AreaTargetMapTestView: View {
                     saveError = nil; reportURL = nil
                     localizer.start(asset: asset, sourceFingerprint: job.sourceFingerprint, scanDirectory: job.scanDirectory,
                         assetDigest: job.remote?.result?.sha256, buildConfiguration: buildConfiguration,
-                        recognitionMode: recognitionMode)
+                        recognitionMode: recognitionMode, profile: profile)
                 } label: {
                     Label(report == nil ? "开始离线测试" : "重新测试", systemImage: "viewfinder").frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).controlSize(.large).disabled(saving)
@@ -185,11 +203,28 @@ struct AreaTargetMapTestView: View {
         }
     }
 
+    private func selectionChanged() {
+        guard !active, !saving, !leaving else { return }
+        localizer.clearCompletedRun()
+        savedReport = nil
+        reportURL = nil
+        saveError = nil
+        Task { await restoreReport() }
+    }
+
     @MainActor private func restoreReport() async {
+        guard !active, localizer.report == nil else { return }
         do {
-            let requestedIdentity = identity
-            let restored = try await reports.latest(identity: requestedIdentity)
-            guard !Task.isCancelled, localizer.report == nil, !active, identity == requestedIdentity else { return }
+            let requested = identity(version: AreaTargetLocalizationSession.engineVersion)
+            let allowV7 = recognitionMode == .standard && requested.sourceFingerprint != nil
+            let v7Identity = identity(version: AreaTargetV7Engine.version)
+            var restored = try await reports.latest(identity: requested)
+            if allowV7 {
+                let other = try await reports.latest(identity: v7Identity)
+                if let report = other.report, report.date > (restored.report?.date ?? .distantPast) { restored = other }
+            }
+            guard !Task.isCancelled, localizer.report == nil, !active,
+                  identity(version: AreaTargetLocalizationSession.engineVersion) == requested else { return }
             savedReport = restored.report; reportURL = restored.url
         } catch {
             guard !Task.isCancelled else { return }
@@ -240,7 +275,7 @@ private final class AreaTargetReportAccess: @unchecked Sendable {
     }
     func save(report: LocalizationEvaluationReport) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
-            Self.queue.async {
+            Self.queue.async(qos: .userInitiated) {
                 do { continuation.resume(returning: try self.store.save(report: report)) }
                 catch { continuation.resume(throwing: error) }
             }

@@ -875,12 +875,16 @@ enum AreaTargetFileSafety {
         defer { try? handle.close() }
         var size: Int64 = 0
         var hasher = SHA256()
-        while let data = try handle.read(upToCount: 64 * 1024), !data.isEmpty {
+        // FileHandle can bridge each read through autoreleased NSData. Drain
+        // per chunk, even when a caller verifies several large files in one task.
+        while try autoreleasepool(invoking: { () throws -> Bool in
+            guard let data = try handle.read(upToCount: 64 * 1024), !data.isEmpty else { return false }
             if isCancelled() { throw AreaTargetAPIError.cancelled }
             size += Int64(data.count)
-            guard size <= maximum else { throw AreaTargetAPIError.invalidResult("size") }
+            guard size <= expected else { throw AreaTargetAPIError.invalidResult("size") }
             hasher.update(data: data)
-        }
+            return true
+        }) {}
         guard size == expected else { throw AreaTargetAPIError.invalidResult("source changed") }
         return (size, hasher.finalize().map { String(format: "%02x", $0) }.joined())
     }

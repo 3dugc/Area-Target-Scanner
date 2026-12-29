@@ -17,14 +17,17 @@ struct LocalizationAssetIdentity: Codable, Equatable {
     let buildConfiguration: String?
     /// Nil preserves the identity of legacy reports that did not record a mode.
     let areaTargetRecognitionMode: AreaTargetRecognitionMode?
+    /// Absent for historical reports and unthrottled offline benchmarks.
+    let areaTargetProfile: AreaTargetProfile?
 
     init(provider: LocalizationProvider, assetID: String, sourceFingerprint: String? = nil, engineVersion: String? = nil,
          assetDigest: String? = nil, buildConfiguration: String? = nil,
-         areaTargetRecognitionMode: AreaTargetRecognitionMode? = nil) {
+         areaTargetRecognitionMode: AreaTargetRecognitionMode? = nil, areaTargetProfile: AreaTargetProfile? = nil) {
         self.provider = provider; self.assetID = assetID
         self.sourceFingerprint = sourceFingerprint; self.engineVersion = engineVersion
         self.assetDigest = assetDigest; self.buildConfiguration = buildConfiguration
         self.areaTargetRecognitionMode = areaTargetRecognitionMode
+        self.areaTargetProfile = areaTargetProfile
     }
 }
 
@@ -155,6 +158,8 @@ struct LocalizationEvaluationAccumulator {
     private var rotations: [Double] = []
     private var previousWorldFromScan: simd_float4x4?
     private var previousCameraPosition: SIMD3<Double>?
+    private var previousCameraSegment: UInt64?
+    private var previousPoseSegment: UInt64?
     private var trackedTravelMeters = 0.0
     private var allSuccessesHaveCommonAlignment = true
 
@@ -165,7 +170,8 @@ struct LocalizationEvaluationAccumulator {
 
     @discardableResult
     mutating func record(sequence: Int, captureTime: Double, latency: Double, cameraPosition: SIMD3<Float>?,
-                         worldFromScan: simd_float4x4?, commonAlignmentValid: Bool) -> Bool {
+                         worldFromScan: simd_float4x4?, commonAlignmentValid: Bool,
+                         trackingSegment: UInt64 = 0) -> Bool {
         let offset = captureTime - (firstCaptureTime ?? captureTime)
         let totalAlgorithmSeconds = algorithmSeconds + latency
         guard sequence >= 0, lastSequence.map({ sequence > $0 }) ?? true,
@@ -180,8 +186,12 @@ struct LocalizationEvaluationAccumulator {
             guard value.x.isFinite, value.y.isFinite, value.z.isFinite else { return nil }
             return SIMD3(Double(value.x), Double(value.y), Double(value.z))
         }
-        if let camera, let previousCameraPosition { trackedTravelMeters += simd_distance(previousCameraPosition, camera) }
+        // A world-frame reset is not physical travel. Keep counting attempts and latency.
+        if let camera, let previousCameraPosition, previousCameraSegment == trackingSegment {
+            trackedTravelMeters += simd_distance(previousCameraPosition, camera)
+        }
         previousCameraPosition = camera
+        previousCameraSegment = trackingSegment
 
         guard let pose = worldFromScan, Self.isRigid(pose) else { return true }
         successCount += 1
@@ -190,7 +200,10 @@ struct LocalizationEvaluationAccumulator {
             cumulativeAlgorithmSecondsToFirstRecognition = algorithmSeconds
             firstRecognitionLatencySeconds = latency
         }
-        guard commonAlignmentValid else {
+        // Poses spanning different world frames cannot define a stability score.
+        let comparable = previousPoseSegment == nil || previousPoseSegment == trackingSegment
+        previousPoseSegment = trackingSegment
+        guard commonAlignmentValid && comparable else {
             allSuccessesHaveCommonAlignment = false
             previousWorldFromScan = nil
             return true

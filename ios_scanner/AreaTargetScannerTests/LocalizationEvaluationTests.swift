@@ -15,6 +15,44 @@ final class LocalizationEvaluationTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(LocalizationAssetIdentity.self, from: JSONEncoder().encode(legacy)), legacy)
     }
 
+    func testWorldFrameBreakIsNeitherTravelNorAnAlignmentError() throws {
+        var accumulator = LocalizationEvaluationAccumulator(identity: identity)
+        for i in 0..<20 {
+            let current = i < 10 ? 0 : 1
+            let offset = Float(current) * 20
+            let position = SIMD3<Float>(offset + 0.25 * Float(i % 10), 0, 0)
+            let pose = i == 10 ? nil : pose(x: offset)
+            XCTAssertTrue(accumulator.record(sequence: i, captureTime: 2 * Double(i), latency: 0.2,
+                cameraPosition: position, worldFromScan: pose, commonAlignmentValid: true,
+                trackingSegment: UInt64(current)))
+        }
+        let report = accumulator.report(date: date)
+        XCTAssertEqual(report.attemptCount, 20)
+        XCTAssertEqual(report.successCount, 19)
+        XCTAssertEqual(report.trackedTravelMeters, 4.5, accuracy: 1e-6)
+        XCTAssertEqual(report.p95LatencySeconds, 0.2)
+        XCTAssertNil(report.p95TranslationDeltaMeters)
+        XCTAssertNil(report.p95RotationDeltaDegrees)
+        XCTAssertEqual(report.eligibility, .missingCommonAlignment)
+        XCTAssertNil(report.score)
+        _ = try JSONEncoder().encode(report)
+    }
+
+    func testRestartBeforeFirstRecognitionStillAllowsSameSegmentMeasurements() {
+        var accumulator = LocalizationEvaluationAccumulator(identity: identity)
+        for i in 0..<20 {
+            XCTAssertTrue(accumulator.record(sequence: i, captureTime: 2 * Double(i), latency: 0.2,
+                cameraPosition: SIMD3<Float>(Float(i) * 0.25, 0, 0), worldFromScan: i < 3 ? nil : pose(),
+                commonAlignmentValid: true, trackingSegment: i < 3 ? 0 : 1))
+        }
+        let report = accumulator.report(date: date)
+        XCTAssertEqual(report.trackedTravelMeters, 4.5, accuracy: 1e-6)
+        XCTAssertEqual(report.p95TranslationDeltaMeters, 0)
+        XCTAssertEqual(report.eligibility, .eligible)
+        XCTAssertNotNil(report.score)
+    }
+
+
     func testEmptyRunHasNoInventedStatisticsOrScore() {
         let report = LocalizationEvaluationAccumulator(identity: identity).report(date: date)
         XCTAssertEqual(report.attemptCount, 0)

@@ -64,8 +64,8 @@ final class LocalizationRenderTests: XCTestCase {
         session.stop()
         let report = try XCTUnwrap(session.report)
         let reportStore = LocalizationReportStore(rootDirectory: root.appendingPathComponent("reports"))
-        var dismissed = false
-        let host = UIHostingController(rootView: LocalizationDismissalHarness(job: job, session: session, reportStore: reportStore) { dismissed = true })
+        let dismissed = expectation(description: "Full-screen test finished dismissing after saving")
+        let host = UIHostingController(rootView: LocalizationDismissalHarness(job: job, session: session, reportStore: reportStore) { dismissed.fulfill() })
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first(where: { $0.activationState == .foregroundActive }))
         let previousWindow = scene.windows.first(where: \.isKeyWindow)
@@ -129,10 +129,9 @@ final class LocalizationRenderTests: XCTestCase {
             let action = try XCTUnwrap(done.action)
             XCTAssertTrue(UIApplication.shared.sendAction(action, to: done.target, from: done, for: nil))
         }
-        for _ in 0..<100 where !dismissed || host.presentedViewController != nil {
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
-        XCTAssertTrue(dismissed, "Done must close the full-screen test after saving")
+        // Wait for the actual SwiftUI callback. The write includes fsync and
+        // the presentation transition may finish on a later main-actor turn.
+        await fulfillment(of: [dismissed], timeout: 10)
         XCTAssertNil(host.presentedViewController, "Done must finish dismissing the presented test")
         XCTAssertEqual(try reportStore.latest(identity: report.identity), report)
         XCTAssertFalse(session.isRunning)

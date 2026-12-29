@@ -1,8 +1,107 @@
 import XCTest
+import CryptoKit
+import ImageIO
+import simd
 import SQLite3
 @testable import AreaTargetScanner
 
 final class AreaTargetFeatureDatabaseTests: XCTestCase {
+    func testV7DigestChecksEveryChunkAndCanStopBetweenChunks() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let data = Data(repeating: 0xA3, count: 2 * 65536 + 19)
+        try data.write(to: url, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let limit = Int64(data.count)
+        let digest = try AreaTargetFileSafety.digest(url, maximum: limit)
+        XCTAssertEqual(digest.sha256, SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+        XCTAssertEqual(digest.size, limit)
+        XCTAssertThrowsError(try AreaTargetFileSafety.digest(url, maximum: limit - 1))
+        var checks = 0
+        XCTAssertThrowsError(try AreaTargetFileSafety.digest(url, maximum: limit) {
+            checks += 1
+            return checks == 2
+        }) { error in
+            guard case AreaTargetAPIError.cancelled = error else { return XCTFail("expected cancellation") }
+        }
+        XCTAssertEqual(checks, 2)
+    }
+
+    func testV7IndexRequiresMatchingScanDatabaseAndEverySidecarDigest() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = String(repeating: "a", count: 64), database = String(repeating: "b", count: 64)
+        for file in ["xfeat.bin", "corrections.bin", "reference.orb"] {
+            try Data(repeating: 1, count: 123).write(to: root.appendingPathComponent(file))
+        }
+        try AreaTargetV7Index.seal(root, source: source, database: database)
+        XCTAssertNoThrow(try AreaTargetV7Index.validate(root, source: source, database: database))
+        XCTAssertThrowsError(try AreaTargetV7Index.validate(root, source: database, database: database))
+        XCTAssertThrowsError(try AreaTargetV7Index.validate(root, source: source, database: source))
+        for file in ["xfeat.bin", "corrections.bin", "reference.orb"] {
+            let url = root.appendingPathComponent(file)
+            try Data(repeating: 2, count: 123).write(to: url)
+            XCTAssertThrowsError(try AreaTargetV7Index.validate(root, source: source, database: database))
+            try Data(repeating: 1, count: 123).write(to: url)
+        }
+    }
+
+    func testV7ReferenceBuildRoundTripAndRefusalOfChangedSources() async throws {
+        let fixture = try AreaTargetSQLiteFixture()
+        defer { fixture.remove() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cache = root.appendingPathComponent("cache")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("images"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let obj = "v -4 -3 -2\nv 4 -3 -2\nv 4 3 -2\nv -4 3 -2\nf 1 2 3\nf 1 3 4\n"
+        try Data(obj.utf8).write(to: root.appendingPathComponent("model.obj"))
+        let pose = AreaTargetSQLiteFixture.pose
+        let columnMajor = (0..<16).map { pose[($0 % 4) * 4 + $0 / 4] }
+        let meta: [String: Any] = ["frames": [["index": 7, "timestamp": 10, "transform": columnMajor,
+            "imageFile": "images/first.png", "imageOrientation": "landscapeLeft",
+            "image": ["width": 640, "height": 480], "intrinsics": ["fx": 500, "fy": 510, "cx": 320, "cy": 240]]]]
+        try JSONSerialization.data(withJSONObject: meta).write(to: root.appendingPathComponent("manifest.json"))
+        var seed: UInt32 = 123
+        let pixels = Data((0..<(640 * 480)).map { _ -> UInt8 in
+            seed = 1664525 &* seed &+ 1013904223
+            return UInt8(seed >> 24)
+        })
+        let image = try XCTUnwrap(CGImage(width: 640, height: 480, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: 640,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
+            provider: try XCTUnwrap(CGDataProvider(data: pixels as CFData)), decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let file = root.appendingPathComponent("images/first.png")
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(file as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        let mesh = try ImmersalScanMeshLoader.load(scanDirectory: root)
+        let fingerprint = try ScanSourceFingerprint.compute(directory: root)
+        let engine = AreaTargetV7Engine(cache: cache)
+        defer { engine.close() }
+        let loaded = try await engine.open(database: fixture.url, source: fingerprint, directory: root, mesh: mesh)
+        XCTAssertEqual(loaded.points, 1)
+        XCTAssertTrue(loaded.rebuilt)
+        let cached = AreaTargetV7Engine(cache: cache)
+        defer { cached.close() }
+        let next = try await cached.open(database: fixture.url, source: fingerprint, directory: nil, mesh: nil)
+        XCTAssertFalse(next.rebuilt)
+        let blank = try LocalizationQueryFrame(sequence: 0, timestamp: 1, pixels: Data(repeating: 0, count: 640 * 480),
+            width: 640, height: 480, intrinsics: SIMD4(500, 510, 320, 240), worldFromCamera: matrix_identity_float4x4)
+        let miss = try await cached.localize(frame: blank, epoch: 1, delay: 0)
+        XCTAssertNil(miss)
+        let invalid = AreaTargetV7Engine(cache: cache)
+        defer { invalid.close() }
+        do {
+            _ = try await invalid.open(database: fixture.url, source: String(repeating: "b", count: 64), directory: root, mesh: mesh)
+            XCTFail("A different source must not inherit the previous index")
+        } catch { XCTAssertFalse(error is CancellationError) }
+        cached.close()
+        do {
+            _ = try await cached.localize(frame: blank, epoch: 2, delay: 0)
+            XCTFail("A closed handle must not process another frame")
+        } catch { XCTAssertTrue(error is CancellationError) }
+    }
+
+
     func testLoadsProductionORBAndOptionalAKAZE() throws {
         let fixture = try AreaTargetSQLiteFixture(akaze: true)
         defer { fixture.remove() }

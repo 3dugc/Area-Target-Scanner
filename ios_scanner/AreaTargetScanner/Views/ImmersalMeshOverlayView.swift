@@ -35,6 +35,7 @@ struct ImmersalCameraPreview: UIViewRepresentable {
     let mapFromScan: simd_float4x4?
     let showMesh: Bool
     let meshOpacity: Double
+    var preferredFramesPerSecond: Int? = nil
 
     final class Coordinator { let overlay = ImmersalMeshOverlayNode() }
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -42,6 +43,7 @@ struct ImmersalCameraPreview: UIViewRepresentable {
     func makeUIView(context: Context) -> ARSCNView {
         let view = ARSCNView(frame: .zero)
         view.session = session; view.scene = SCNScene()
+        if let preferredFramesPerSecond { view.preferredFramesPerSecond = preferredFramesPerSecond }
         view.scene.rootNode.addChildNode(context.coordinator.overlay.node)
         let anchor = SCNNode(); anchor.name = "test-marker"
         let ball = SCNSphere(radius: 0.08)

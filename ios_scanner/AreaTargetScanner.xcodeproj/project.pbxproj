@@ -124,9 +124,14 @@
 		2EFAE63FA94331E5AC1DF639 /* LocalizationReportStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5687D90A853334A8B936FD27 /* LocalizationReportStoreTests.swift */; };
 		37E34D669B06E1F9C168BBFE /* ScanSourceFingerprintTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A224D3264C6F79C5F43F327 /* ScanSourceFingerprintTests.swift */; };
 		DFB860C6CA5EB4EF9B4B0EF1 /* AreaTargetNative.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4BDB60A7DB1F7F37C1A75655; };
+		CBDA1BA282A290831C90A9B6 /* AreaTargetV7.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B5066254A95A44A9D036547D; };
 		F5F86C146A914E01F57906DD /* AreaTargetNative.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 4BDB60A7DB1F7F37C1A75655; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy); }; };
+		A76BA18FB3633BA15EE2E776 /* AreaTargetV7.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = B5066254A95A44A9D036547D; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy); }; };
 		B41A63B52A943F260A892F19 /* LocalizationWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AB20547AFF41F134F7E035F /* LocalizationWorkflowTests.swift */; };
 		8F5E3DF07981E316A2E4EA20 /* AreaTargetLocalizationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A74306EDEF9D8583E7E15B6F /* AreaTargetLocalizationSession.swift */; };
+		D04E60F4A731AE497FB1C9EC /* AreaTargetV7Index.swift in Sources */ = {isa = PBXBuildFile; fileRef = D36DE9A626EC977179B822D0 /* AreaTargetV7Index.swift */; };
+		6B113DCA0E6D271E3113DF4F /* AreaTargetV7Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57B7033BA17BB6C1F19217B3 /* AreaTargetV7Engine.swift */; };
+		800B62F6A2A96C1386857C6B /* AreaTargetProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8036624C813CBB3CDECE44AA /* AreaTargetProfile.swift */; };
 		7E22DC62E596ED09632FD363 /* AreaTargetLocalizationSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46B58E07A899100AE560FE6F /* AreaTargetLocalizationSessionTests.swift */; };
 		6F134E7A3C711063A6D129B2 /* LocalizationComparisonSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9981A3417E7C0AD6E437835F /* LocalizationComparisonSession.swift */; };
 		8502F75B188CF1D4858CD854 /* LocalizationReplayAdapters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04B8FED381D8B0AD00EB8D98 /* LocalizationReplayAdapters.swift */; };
@@ -285,8 +290,12 @@
 		5687D90A853334A8B936FD27 /* LocalizationReportStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationReportStoreTests.swift; sourceTree = "<group>"; };
 		2A224D3264C6F79C5F43F327 /* ScanSourceFingerprintTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanSourceFingerprintTests.swift; sourceTree = "<group>"; };
 		4BDB60A7DB1F7F37C1A75655 /* AreaTargetNative.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = AreaTargetNative.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		B5066254A95A44A9D036547D /* AreaTargetV7.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = AreaTargetV7.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		3AB20547AFF41F134F7E035F /* LocalizationWorkflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationWorkflowTests.swift; sourceTree = "<group>"; };
 		A74306EDEF9D8583E7E15B6F /* AreaTargetLocalizationSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AreaTargetLocalizationSession.swift; sourceTree = "<group>"; };
+		D36DE9A626EC977179B822D0 /* AreaTargetV7Index.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AreaTargetV7Index.swift; sourceTree = "<group>"; };
+		57B7033BA17BB6C1F19217B3 /* AreaTargetV7Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AreaTargetV7Engine.swift; sourceTree = "<group>"; };
+		8036624C813CBB3CDECE44AA /* AreaTargetProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AreaTargetProfile.swift; sourceTree = "<group>"; };
 		46B58E07A899100AE560FE6F /* AreaTargetLocalizationSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AreaTargetLocalizationSessionTests.swift; sourceTree = "<group>"; };
 		9981A3417E7C0AD6E437835F /* LocalizationComparisonSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationComparisonSession.swift; sourceTree = "<group>"; };
 		04B8FED381D8B0AD00EB8D98 /* LocalizationReplayAdapters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationReplayAdapters.swift; sourceTree = "<group>"; };
@@ -319,6 +328,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				DFB860C6CA5EB4EF9B4B0EF1 /* AreaTargetNative.framework in Frameworks */,
+				CBDA1BA282A290831C90A9B6 /* AreaTargetV7.framework in Frameworks */,
 				A20F01 /* ZIPFoundation */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -391,6 +401,9 @@
 				04B8FED381D8B0AD00EB8D98 /* LocalizationReplayAdapters.swift */,
 				9981A3417E7C0AD6E437835F /* LocalizationComparisonSession.swift */,
 				A74306EDEF9D8583E7E15B6F /* AreaTargetLocalizationSession.swift */,
+				D36DE9A626EC977179B822D0 /* AreaTargetV7Index.swift */,
+				57B7033BA17BB6C1F19217B3 /* AreaTargetV7Engine.swift */,
+				8036624C813CBB3CDECE44AA /* AreaTargetProfile.swift */,
 				A85DA634915AF2ECB95DD68F /* ScanSourceFingerprint.swift */,
 				6F5F44F75C780685605E8647 /* LocalizationReportStore.swift */,
 				04D89CE474B744316805D66E /* LocalizationEvaluation.swift */,
@@ -525,6 +538,7 @@
 			isa = PBXGroup;
 			children = (
 				4BDB60A7DB1F7F37C1A75655 /* AreaTargetNative.framework */,
+				B5066254A95A44A9D036547D /* AreaTargetV7.framework */,
 				F10001 /* AreaTargetScanner.app */,
 				F10002 /* AreaTargetScannerTests.xctest */,
 			);
@@ -553,11 +567,11 @@
 /* End PBXGroup section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		EE3F8773C371A7C0096441B7 /* Build Area Target Native */ = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = ("$(BUILT_PRODUCTS_DIR)/AreaTargetNative.framework/AreaTargetNative"); name = "Build Area Target Native"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "set -eu\npython3 \"$SRCROOT/../tools/ios/build_area_target_native.py\" --platform \"$PLATFORM_NAME\" --output-dir \"$BUILT_PRODUCTS_DIR\"\n"; };
+		EE3F8773C371A7C0096441B7 /* Build Area Target Native */ = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = ("$(BUILT_PRODUCTS_DIR)/AreaTargetNative.framework/AreaTargetNative", "$(BUILT_PRODUCTS_DIR)/AreaTargetV7.framework/AreaTargetV7"); name = "Build Area Target Native"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "set -eu\npython3 \"$SRCROOT/../tools/ios/build_area_target_native.py\" --platform \"$PLATFORM_NAME\" --output-dir \"$BUILT_PRODUCTS_DIR\"\npython3 \"$SRCROOT/../tools/ios/build_area_target_v7.py\" --platform \"$PLATFORM_NAME\" --output-dir \"$BUILT_PRODUCTS_DIR\"\n"; };
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		45A01CE0AA67B84DD11B2F93 /* Embed Frameworks */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = (F5F86C146A914E01F57906DD /* AreaTargetNative.framework in Embed Frameworks */); name = "Embed Frameworks"; runOnlyForDeploymentPostprocessing = 0; };
+		45A01CE0AA67B84DD11B2F93 /* Embed Frameworks */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = (F5F86C146A914E01F57906DD /* AreaTargetNative.framework in Embed Frameworks */, A76BA18FB3633BA15EE2E776 /* AreaTargetV7.framework in Embed Frameworks */); name = "Embed Frameworks"; runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXNativeTarget section */
@@ -681,6 +695,9 @@
 				8502F75B188CF1D4858CD854 /* LocalizationReplayAdapters.swift in Sources */,
 				6F134E7A3C711063A6D129B2 /* LocalizationComparisonSession.swift in Sources */,
 				8F5E3DF07981E316A2E4EA20 /* AreaTargetLocalizationSession.swift in Sources */,
+				D04E60F4A731AE497FB1C9EC /* AreaTargetV7Index.swift in Sources */,
+				6B113DCA0E6D271E3113DF4F /* AreaTargetV7Engine.swift in Sources */,
+				800B62F6A2A96C1386857C6B /* AreaTargetProfile.swift in Sources */,
 				7BCA566058D04104F0787D51 /* ScanSourceFingerprint.swift in Sources */,
 				FB844A09AE3F8C4FC19EB2CE /* LocalizationReportStore.swift in Sources */,
 				3B48D8F6A79F2D5238B1E61E /* LocalizationEvaluation.swift in Sources */,

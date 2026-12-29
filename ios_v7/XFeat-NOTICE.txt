@@ -1,0 +1,11 @@
+XFeat — Accelerated Features for Lightweight Image Matching
+Guilherme Potje, Felipe Cadar, André Araujo, Renato Martins and Erickson R. Nascimento
+https://github.com/verlab/accelerated_features/tree/e92685f57f8318b18725c5c8c0bd28c7fe188d9a
+
+The upstream model is distributed under the Apache License, Version 2.0.
+See XFeat-LICENSE.txt. Original weights/xfeat.pt SHA-256
+0f5187fd7bedd26c7fe6acc9685444493a165a35ecc087b33c2db3627f3ea10b
+
+Modifications for Area Target Scanner include conversion to a fixed 640 by 480
+single-channel Core ML program with FP32 output heads, grayscale preprocessing
+and independent C++ keypoint selection and descriptor interpolation.

@@ -16,6 +16,10 @@ struct LocalizationEvaluationView: View {
                 HStack(alignment: .firstTextBaseline) { providerTitle; Spacer(); scoreTitle }
             }
             Text(report.summary).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            if let profile = report.identity.areaTargetProfile {
+                let engine = report.identity.engineVersion == AreaTargetV7Engine.version ? "v7" : "兼容引擎"
+                Text("\(engine) · \(profile.title)").font(.subheadline).foregroundStyle(.secondary)
+            }
             if let mode = report.identity.areaTargetRecognitionMode {
                 Text(mode == .enhanced ? "识别模式：增强识别" : "识别模式：普通识别")
                     .font(.subheadline).foregroundStyle(.secondary)

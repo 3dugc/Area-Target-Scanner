@@ -11,6 +11,79 @@ final class AreaTargetLocalizationSessionTests: XCTestCase {
     private let fingerprint = String(repeating: "a", count: 64)
     private var clockNow = 0.0
 
+    func testCameraFormatPreservesV7ProjectionAndInputSizeBudget() {
+        XCTAssertTrue(AreaTargetLocalizationSession.supportsV7(CGSize(width: 1920, height: 1440)))
+        XCTAssertTrue(AreaTargetLocalizationSession.supportsV7(CGSize(width: 1280, height: 960)))
+        XCTAssertFalse(AreaTargetLocalizationSession.supportsV7(CGSize(width: 1920, height: 1080)))
+        XCTAssertFalse(AreaTargetLocalizationSession.supportsV7(CGSize(width: 160, height: 120)))
+        XCTAssertFalse(AreaTargetLocalizationSession.supportsV7(CGSize(width: 5120, height: 3840)))
+    }
+
+    func testBalancedIsDefaultAndProfileIsFrozenInTheReport() async throws {
+        XCTAssertEqual(AreaTargetProfile.stored(nil), .balanced)
+        XCTAssertEqual(AreaTargetProfile.stored(""), .balanced)
+        XCTAssertEqual(AreaTargetProfile.stored("P"), .frequent)
+        XCTAssertEqual(AreaTargetProfile.stored("A"), .acquire)
+        let engine = AreaSessionEngine()
+        let session = makeSession(engine)
+        defer { session.stop() }
+        await start(session)
+        session.start(asset: asset, sourceFingerprint: fingerprint, profile: .frequent)
+        for (i, t) in [10.0, 10.49, 10.5, 11, 11.5, 12].enumerated() {
+            await session.process(try query(sequence: i, timestamp: t))
+        }
+        XCTAssertEqual(session.profile, .balanced)
+        XCTAssertEqual(engine.frameCount, 3)
+        XCTAssertEqual(session.report?.identity.areaTargetProfile, .balanced)
+        XCTAssertEqual(session.report?.identity.engineVersion, AreaTargetLocalizationSession.engineVersion)
+        session.stop()
+        session.start(asset: asset, sourceFingerprint: fingerprint, profile: .frequent)
+        await waitUntil { session.isRunning }
+        for (i, t) in [20.0, 20.5, 21.5, 22].enumerated() {
+            await session.process(try query(sequence: i, timestamp: t))
+        }
+        XCTAssertEqual(session.report?.attemptCount, 4)
+        XCTAssertEqual(session.report?.identity.areaTargetProfile, .frequent)
+        session.stop()
+        session.clearCompletedRun()
+        XCTAssertNil(session.report)
+    }
+
+    func testAWaitsForRecoveryBProbesLossPProbesEveryPeriod() {
+        func picks(_ profile: AreaTargetProfile, hits: [Bool]) -> [Int] {
+            var timeline = AreaTargetSchedule(profile: profile)
+            var calls = [Int]()
+            for step in 0...10 {
+                let t = UInt64(1 + step * 500_000_000)
+                guard timeline.consider(ns: t).shouldRun else { continue }
+                calls.append(step)
+                XCTAssertTrue(timeline.finish(ns: t, duration: 20, hit: hits[step / 3]))
+            }
+            return calls
+        }
+        let hits = [false, true, true, false]
+        XCTAssertEqual(picks(.acquire, hits: hits), [0, 3, 4, 6, 9])
+        XCTAssertEqual(picks(.balanced, hits: hits), [0, 1, 3, 4, 6, 9, 10])
+        XCTAssertEqual(picks(.frequent, hits: hits), [0, 1, 3, 4, 6, 7, 9, 10])
+    }
+
+    func testNoSupplementCanCrowdTheNextPrimaryOrQueueDuringBusyWork() {
+        var schedule = AreaTargetSchedule()
+        XCTAssertNil(AreaTargetSchedule.stamp(.nan))
+        XCTAssertNil(AreaTargetSchedule.stamp(-1))
+        XCTAssertEqual(schedule.consider(ns: 1), .primary)
+        XCTAssertEqual(schedule.consider(ns: 1), .invalid)
+        XCTAssertEqual(schedule.consider(ns: 2), .busy)
+        XCTAssertFalse(schedule.finish(ns: 2, duration: 4, hit: true))
+        XCTAssertTrue(schedule.finish(ns: 1, duration: 600_000_000, hit: false))
+        XCTAssertEqual(schedule.decision(ns: 500_000_001), .busy)
+        XCTAssertEqual(schedule.decision(ns: 1_050_000_001), .extra)
+        XCTAssertEqual(schedule.consider(ns: 1_050_000_002), .throttled)
+        XCTAssertEqual(schedule.consider(ns: 1_500_000_001), .primary)
+        XCTAssertFalse(schedule.finish(ns: 1_500_000_001, duration: 3_000_000_000, hit: true))
+        XCTAssertEqual(schedule.consider(ns: .max), .invalid)
+    }
+
     func testRecoveryModeDefaultsToStandardAndIsCapturedForTheWholeRun() async throws {
         let engine = AreaSessionEngine()
         let session = makeSession(engine)
@@ -156,11 +229,11 @@ final class AreaTargetLocalizationSessionTests: XCTestCase {
         let first = try query(sequence: 0, timestamp: 10)
         let firstOperation = Task { await session.process(first) }
         await waitUntil { engine.frameCount == 1 }
-        await session.process(try query(sequence: 1, timestamp: 12))
+        await session.process(try query(sequence: 1, timestamp: 10.25))
         XCTAssertEqual(engine.frameCount, 1)
         engine.releaseFrame(index: 0, result: match())
         await firstOperation.value
-        await session.process(try query(sequence: 1, timestamp: 11))
+        await session.process(try query(sequence: 1, timestamp: 10.49))
         XCTAssertEqual(engine.frameCount, 1)
         let second = try query(sequence: 1, timestamp: 11.5)
         let secondOperation = Task { await session.process(second) }
@@ -223,6 +296,84 @@ final class AreaTargetLocalizationSessionTests: XCTestCase {
         XCTAssertEqual(session.report?.attemptCount, 3, "ARKit display ticks are not visual attempts")
         XCTAssertEqual(session.report?.successCount, 2)
     }
+
+    func testWorldJumpHidesAlignmentBeforeAnotherVisualAttemptAndNeedsTwoNewResults() async throws {
+        let engine = AreaSessionEngine()
+        let session = makeSession(engine)
+        defer { session.stop() }
+        await start(session)
+        session.updateTrackingContinuity(timestamp: 10, worldFromCamera: matrix_identity_float4x4)
+        await session.process(try query(sequence: 0, timestamp: 10))
+        await session.process(try query(sequence: 1, timestamp: 11.5))
+        XCTAssertEqual(session.alignmentState, .confirmed)
+        XCTAssertNotNil(session.worldFromScan)
+        session.updateTrackingContinuity(timestamp: 11.5, worldFromCamera: matrix_identity_float4x4)
+        var shifted = matrix_identity_float4x4
+        shifted.columns.3.x = 1.5
+        session.updateTrackingContinuity(timestamp: 11.6, worldFromCamera: shifted)
+        XCTAssertTrue(session.isRunning)
+        XCTAssertNil(session.worldFromScan)
+        XCTAssertEqual(session.alignmentState, .searching)
+        XCTAssertEqual(session.report?.attemptCount, 2)
+        await session.process(try query(sequence: 2, timestamp: 13, camera: shifted))
+        XCTAssertNil(session.worldFromScan)
+        XCTAssertEqual(session.alignmentState, .candidate)
+        await session.process(try query(sequence: 3, timestamp: 14.5, camera: shifted))
+        XCTAssertEqual(session.alignmentState, .confirmed)
+        XCTAssertEqual(try XCTUnwrap(session.worldFromScan).columns.3.x, 1.5, accuracy: 1e-6)
+        XCTAssertEqual(session.report?.trackedTravelMeters, 0)
+        XCTAssertNil(session.report?.p95TranslationDeltaMeters)
+        XCTAssertNil(session.report?.p95RotationDeltaDegrees)
+        XCTAssertEqual(session.report?.attemptCount, 4)
+        XCTAssertEqual(session.report?.successCount, 4)
+    }
+
+    func testPreviousSegmentInFlightResultCountsButCannotSeedTheNewAlignment() async throws {
+        let engine = AreaSessionEngine(holdFrames: true)
+        let session = makeSession(engine)
+        defer { session.stop(); engine.releaseAll() }
+        await start(session)
+        let frame = try query(sequence: 0, timestamp: 10)
+        session.updateTrackingContinuity(timestamp: 10, worldFromCamera: matrix_identity_float4x4)
+        let operation = Task { await session.process(frame) }
+        await waitUntil { engine.frameCount == 1 }
+        var shifted = matrix_identity_float4x4
+        shifted.columns.3.y = 0.8
+        clockNow = 10.15
+        session.updateTrackingContinuity(timestamp: clockNow, worldFromCamera: shifted)
+        engine.releaseFrame(index: 0, result: match())
+        await operation.value
+        XCTAssertNil(session.worldFromScan)
+        XCTAssertEqual(session.alignmentState, .searching)
+        XCTAssertEqual(session.report?.attemptCount, 1)
+        XCTAssertEqual(session.report?.successCount, 1)
+        let second = try query(sequence: 1, timestamp: 11.5, camera: shifted)
+        let next = Task { await session.process(second) }
+        await waitUntil { engine.frameCount == 2 }
+        engine.releaseFrame(index: 1, result: match(y: -0.8))
+        await next.value
+        XCTAssertEqual(session.alignmentState, .candidate)
+        XCTAssertNil(session.worldFromScan)
+    }
+
+    func testNormalTranslationAndFastTurnPreserveTheDisplayEpoch() {
+        var track = AlignmentContinuity()
+        var pose = matrix_identity_float4x4
+        XCTAssertFalse(track.update(timestamp: 1, worldFromCamera: pose))
+        pose.columns.0.x = -1
+        pose.columns.2.z = -1
+        pose.columns.3.x = 0.4
+        XCTAssertFalse(track.update(timestamp: 1.2, worldFromCamera: pose))
+        pose.columns.3.x = 2.4
+        XCTAssertFalse(track.update(timestamp: 2.2, worldFromCamera: pose))
+        pose.columns.3.z = 1
+        XCTAssertFalse(track.update(timestamp: 2, worldFromCamera: pose))
+        XCTAssertTrue(track.update(timestamp: 2.3, worldFromCamera: pose))
+        XCTAssertFalse(track.accepts(captureTime: 2.29))
+        XCTAssertTrue(track.accepts(captureTime: 2.3))
+        XCTAssertEqual(track.segment, 1)
+    }
+
 
     func testLateSameRunResultIsMeasuredRawButNeverDisplayed() async throws {
         let engine = AreaSessionEngine(holdFrames: true)
